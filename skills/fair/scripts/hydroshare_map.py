@@ -1,10 +1,20 @@
 #!/usr/bin/env python3
-"""Offline mapper from a HydroShare source snapshot to CodeMeta (CAM-1490).
+"""Offline mapper from a HydroShare source snapshot to CodeMeta (CAM-1490, CAM-1491).
 
 Reads a snapshot produced by hydroshare_collect.py (no network access) and
 writes a standalone resource CodeMeta record plus one aggregation CodeMeta
 record per ModelProgram aggregation, with a companion provenance report
 identifying each mapped value's source scope, source field, and rule.
+
+Aggregation records are enriched through an approved, field-specific parent
+(resource) inheritance allowlist (CAM-1491): authors, rights/license, title,
+and a provisional description fallback may inherit from the parent resource
+when the aggregation value is absent. Every other field (identifier, dates,
+version, repository, website, languages, operating systems, keywords) stays
+aggregation-only. Inherited values are flagged in the provenance report rather
+than presented as direct declarations, differing aggregation and parent values
+are reported as conflicts, and generic titles are reported as a quality issue
+rather than silently rewritten.
 
 ModelInstance aggregations are inventoried in the snapshot but not yet mapped
 to CodeMeta in this slice (see CAM-1492); this mapper reports how many were
@@ -48,12 +58,28 @@ def _creator_to_codemeta(creator: dict) -> dict:
     return person
 
 
+def _text(value: Any) -> str | None:
+    """Return stripped text, or None for null, blank, or whitespace-only values."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _additional_description(metadata: dict) -> str | None:
+    """Return a non-blank additional_metadata "Description" value (key matched case-insensitively)."""
+    for key, value in (metadata.get("additional_metadata") or {}).items():
+        if str(key).strip().lower() == "description":
+            return _text(value)
+    return None
+
+
 def _rights_to_license(rights: Any) -> str | None:
     if not rights:
         return None
     if isinstance(rights, dict):
-        return rights.get("url") or rights.get("statement")
-    return str(rights)
+        return _text(rights.get("url")) or _text(rights.get("statement"))
+    return _text(rights)
 
 
 class _Mapping:
@@ -64,13 +90,19 @@ class _Mapping:
         self.codemeta: dict = {"@context": CODEMETA_CONTEXT, "@type": "SoftwareSourceCode"}
         self.provenance: list[dict] = []
 
-    def put(self, field: str, source_field: str, value: Any, rule: str = "direct") -> None:
-        if value in (None, "", [], {}):
+    def put(
+        self, field: str, source_field: str, value: Any, rule: str = "direct", scope: str | None = None
+    ) -> None:
+        if value in (None, "", [], {}) or (isinstance(value, str) and not value.strip()):
             return
         self.codemeta[field] = value
         self.provenance.append(
-            {"field": field, "scope": self.scope, "source_field": source_field, "rule": rule}
+            {"field": field, "scope": scope or self.scope, "source_field": source_field, "rule": rule}
         )
+
+    def inherit(self, field: str, source_field: str, value: Any, rule: str = "inherited-parent") -> None:
+        """Record a value taken from the parent resource, with resource-scope provenance."""
+        self.put(field, source_field, value, rule=rule, scope="resource")
 
 
 def map_resource(global_scope: dict) -> tuple[dict, list[dict]]:
@@ -89,14 +121,41 @@ def map_resource(global_scope: dict) -> tuple[dict, list[dict]]:
     return mapping.codemeta, mapping.provenance
 
 
-def map_aggregation(agg: dict) -> tuple[dict, list[dict]]:
-    """Map one ModelProgram aggregation. No parent-metadata fallback (CAM-1491)."""
-    metadata = agg.get("metadata", {})
-    mapping = _Mapping("aggregation")
+GENERIC_TITLE_VALUES = {"model program", "model instance", "untitled", "untitled resource"}
 
-    mapping.put("name", "title", metadata.get("title"))
-    mapping.put("keywords", "subjects", metadata.get("subjects"))
-    mapping.put("license", "rights", _rights_to_license(metadata.get("rights")))
+
+def _is_generic_title(title: str | None) -> bool:
+    if not title:
+        return False
+    normalized = " ".join(title.replace("-", " ").replace("_", " ").lower().split())
+    return normalized in GENERIC_TITLE_VALUES
+
+
+def map_aggregation(agg: dict, parent_metadata: dict | None = None) -> dict:
+    """Map one qualifying aggregation, applying the approved parent-inheritance allowlist.
+
+    Only authors, rights, title, and a provisional description may fall back to
+    `parent_metadata` (the resource-level metadata) when the aggregation value
+    is absent; every other field is aggregation-only. Returns a record with
+    `url`, `codemeta`, `provenance`, `quality_issues`, and `conflicts`.
+    """
+    metadata = agg.get("metadata", {})
+    parent_metadata = parent_metadata or {}
+    mapping = _Mapping("aggregation")
+    quality_issues: list[dict] = []
+    conflicts: list[dict] = []
+
+    def resolve(field: str, source_field: str, direct: Any, parent: Any, inherit_rule: str = "inherited-parent"):
+        """Use the direct value, or inherit the parent value; report differing pairs."""
+        if direct:
+            mapping.put(field, source_field, direct)
+            if parent and parent != direct:
+                conflicts.append(
+                    {"field": field, "aggregation_value": direct, "parent_value": parent, "used": "aggregation"}
+                )
+        else:
+            mapping.inherit(field, source_field, parent, rule=inherit_rule)
+
     mapping.put("identifier", "url", agg.get("url") or metadata.get("url"))
     mapping.put("datePublished", "release_date", metadata.get("release_date"))
     mapping.put("version", "version", metadata.get("version"))
@@ -104,10 +163,57 @@ def map_aggregation(agg: dict) -> tuple[dict, list[dict]]:
     mapping.put("url", "website", metadata.get("website"))
     mapping.put("programmingLanguage", "programming_languages", metadata.get("programming_languages"))
     mapping.put("operatingSystem", "operating_systems", metadata.get("operating_systems"))
-    creators = metadata.get("creators") or []
-    if creators:
-        mapping.put("author", "creators", [_creator_to_codemeta(c) for c in creators])
-    return mapping.codemeta, mapping.provenance
+
+    # Keywords never inherit, but a differing parent list is still reported.
+    subjects = metadata.get("subjects") or []
+    parent_subjects = parent_metadata.get("subjects") or []
+    mapping.put("keywords", "subjects", subjects)
+    if subjects and parent_subjects and subjects != parent_subjects:
+        conflicts.append(
+            {"field": "keywords", "aggregation_value": subjects, "parent_value": parent_subjects, "used": "aggregation"}
+        )
+
+    title = _text(metadata.get("title"))
+    resolve("name", "title", title, _text(parent_metadata.get("title")))
+    if _is_generic_title(title):
+        quality_issues.append({"field": "name", "issue": "generic-title", "value": title})
+
+    resolve(
+        "author",
+        "creators",
+        [_creator_to_codemeta(c) for c in metadata.get("creators") or []],
+        [_creator_to_codemeta(c) for c in parent_metadata.get("creators") or []],
+    )
+    resolve(
+        "license",
+        "rights",
+        _rights_to_license(metadata.get("rights")),
+        _rights_to_license(parent_metadata.get("rights")),
+    )
+
+    # hsmodels ModelProgram/ModelInstance aggregations have no abstract field;
+    # the crosswalk's direct source is an additional_metadata "Description" key.
+    # "abstract" is still checked first in case a future schema adds one.
+    description = _text(metadata.get("abstract"))
+    description_source = "abstract"
+    if not description:
+        description = _additional_description(metadata)
+        description_source = "additional_metadata.Description" if description else "abstract"
+    resolve(
+        "description",
+        description_source,
+        description,
+        _text(parent_metadata.get("abstract")),
+        inherit_rule="inherited-parent-provisional",
+    )
+
+    return {
+        "url": agg.get("url"),
+        "codemeta": mapping.codemeta,
+        "provenance": mapping.provenance,
+        "quality_issues": quality_issues,
+        "conflicts": conflicts,
+    }
 
 
 def map_snapshot(snapshot: dict) -> dict:
@@ -119,6 +225,7 @@ def map_snapshot(snapshot: dict) -> dict:
             f"Recorded errors: {collection.get('errors')}"
         )
 
+    global_metadata = snapshot.get("global", {}).get("metadata", {})
     resource_codemeta, resource_provenance = map_resource(snapshot.get("global", {}))
 
     aggregation_records = []
@@ -129,8 +236,7 @@ def map_snapshot(snapshot: dict) -> dict:
             continue
         if agg.get("type") != "ModelProgram":
             continue
-        codemeta, provenance = map_aggregation(agg)
-        aggregation_records.append({"url": agg.get("url"), "codemeta": codemeta, "provenance": provenance})
+        aggregation_records.append(map_aggregation(agg, global_metadata))
 
     return {
         "resource": {"codemeta": resource_codemeta, "provenance": resource_provenance},
@@ -142,6 +248,12 @@ def map_snapshot(snapshot: dict) -> dict:
                 "these aggregations were inventoried but did not receive a CodeMeta record."
                 if deferred_modelinstance_count
                 else None
+            ),
+            "description_inheritance_policy": (
+                "provisional: parent-abstract fallback for aggregation description is an interim "
+                "policy pending review of whether a resource abstract accurately describes each "
+                "aggregation, especially in multi-model resources (see "
+                "assets/hydroshare-assessment-process.md, section 3.3)."
             ),
         },
     }
