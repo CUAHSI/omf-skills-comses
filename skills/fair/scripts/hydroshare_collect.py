@@ -22,7 +22,6 @@ from datetime import datetime, timezone
 from typing import Any
 
 # Aggregation types that qualify a resource for software CodeMeta mapping.
-# ModelInstance is inventoried here but not yet mapped (CAM-1492).
 IN_SCOPE_TYPES = {"ModelProgram", "ModelInstance"}
 
 RESOURCE_ID_RE = re.compile(r"[0-9a-f]{32}")

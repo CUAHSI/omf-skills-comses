@@ -122,6 +122,28 @@ class BuildSnapshotTests(unittest.TestCase):
         self.assertEqual(len(snapshot["other_aggregations"]), 1)
         self.assertEqual(snapshot["other_aggregations"][0]["type"], "Generic")
 
+    def test_modelinstance_metadata_is_kept_in_full_including_unmapped_fields(self):
+        instance_fields = {
+            "executed_by": "https://hs/agg/0",
+            "includes_model_output": True,
+            "program_schema_json_values": "https://hs/agg/1/values.json",
+        }
+        aggs = [
+            FakeAggregation(FakeMetadata(type_name="ModelProgram", url="https://hs/agg/0", title="Model")),
+            FakeAggregation(
+                FakeMetadata(type_name="ModelInstance", url="https://hs/agg/1", title="Run", **instance_fields),
+                files=["in.txt", "out.nc"],
+            ),
+        ]
+        snapshot = build_snapshot(FakeResource(RESOURCE_METADATA, aggregations=aggs))
+
+        self.assertEqual(snapshot["scope_gate"]["type_counts"], {"ModelProgram": 1, "ModelInstance": 1})
+        collected = snapshot["aggregations"][1]
+        self.assertEqual(collected["type"], "ModelInstance")
+        self.assertEqual(collected["files"], ["in.txt", "out.nc"])
+        for key, value in instance_fields.items():
+            self.assertEqual(collected["metadata"][key], value, key)
+
     def test_no_qualifying_aggregation_reports_out_of_scope(self):
         aggs = [FakeAggregation(FakeMetadata(type_name="Generic", url="https://hs/agg/0", title="Data"))]
         resource = FakeResource(RESOURCE_METADATA, aggregations=aggs)

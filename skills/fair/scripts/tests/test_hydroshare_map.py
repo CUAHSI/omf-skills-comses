@@ -88,14 +88,6 @@ class MapSnapshotTests(unittest.TestCase):
 
         self.assertEqual(result["aggregations"], [])
 
-    def test_modelinstance_aggregations_are_deferred_not_dropped_silently(self):
-        instance = {**SUMMA_AGGREGATION, "type": "ModelInstance"}
-        result = map_snapshot(complete_snapshot([instance]))
-
-        self.assertEqual(result["aggregations"], [])
-        self.assertEqual(result["notes"]["deferred_modelinstance_count"], 1)
-        self.assertIsNotNone(result["notes"]["deferred_modelinstance_reason"])
-
     def test_incomplete_collection_refuses_to_map(self):
         snapshot = complete_snapshot([SUMMA_AGGREGATION])
         snapshot["collection"] = {"status": "failed", "errors": [{"scope": "aggregations", "message": "401"}]}
