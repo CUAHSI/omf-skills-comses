@@ -228,7 +228,7 @@ Load additional material only when needed:
 - `assets/DMP-TEMPLATE.md` when disseminating a funder-facing DMP from the FAIR Management Plan
 - `assets/SMP-TEMPLATE.md` when disseminating a funder-facing SMP from the FAIR Management Plan
 - `assets/maintenance-plan-template.md` when drafting or refreshing an operational maintenance plan from the FAIR Management Plan
-- `assets/hydroshare-assessment-process.md` when the user gives a HydroShare resource URL and asks for its FAIR score, FAIRness, or recommendations to improve it, or when the research object is otherwise identified as a HydroShare resource that contains a ModelProgram or ModelInstance aggregation (global and aggregation metadata collected with `hsclient`, mapped to CodeMeta, and assessed per CodeMeta record); it defines its own scope check, so load it for any HydroShare resource and follow its stop rule
+- `assets/hydroshare-assessment-process.md` when the user gives a HydroShare resource URL and asks for its FAIR score, FAIRness, or recommendations to improve it, or when the research object is otherwise identified as a HydroShare resource that contains a ModelProgram or ModelInstance aggregation; it defines its own scope check, so load it for any HydroShare resource and follow its stop rule. Collect with `scripts/hydroshare_collect.py` and map with `scripts/hydroshare_map.py`, run unchanged; never generate extraction or conversion code, and never map or assess an incomplete collection
 - `assets/provenance-manifest-template.json` when capturing object or workflow provenance
 - `assets/provenance-manifest-schema.json` when creating or validating an artifact provenance manifest
 

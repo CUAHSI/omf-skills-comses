@@ -2,37 +2,37 @@
 
 > Process asset for the `fair` skill. Use it when the research object is a HydroShare resource **that contains a ModelProgram or ModelInstance aggregation**. It describes the process only. It is not an assessment result, and nothing here has been run against any particular resource.
 
-> **Maintained ModelProgram and ModelInstance commands (CAM-1490, CAM-1491, CAM-1492).** `skills/fair/scripts/hydroshare_collect.py` and `skills/fair/scripts/hydroshare_map.py` provide a maintained, tested command-line path for the collection and mapping steps below. Run the collector with a resource URL or id to write a source snapshot (`--out snapshot.json`), then run the mapper against that snapshot (`--out-dir <dir>`) to produce a standalone resource CodeMeta record and one CodeMeta record per ModelProgram or ModelInstance aggregation, with a companion mapping-provenance report. Mapping applies the parent-inheritance and conflict rules in 3.3 to both aggregation types, and maps a ModelInstance's explicit `executed_by` as described in 3.2; the mapping report's field names are explained in 3.3. Both commands are offline-tested (`make test-fair-hydroshare`); the mapper itself never needs network access. **Interim limitation:** until full adoption (CAM-1493), this is the first supported end-to-end path, not a replacement for the rest of this process — continue following the steps below for anything these commands don't yet cover.
-
 | Parameter | Value |
 |-----------|-------|
-| `RESOURCE_URL` | The HydroShare resource URL (for example `https://www.hydroshare.org/resource/<32-char-id>/`). Required. Step 1 extracts `RESOURCE_ID` from it; every later step uses `RESOURCE_ID`. |
+| `RESOURCE_URL` | The HydroShare resource URL (for example `https://www.hydroshare.org/resource/<32-char-id>/`) or the bare 32-character resource id. Required. |
 | Output location | `omf-artifacts/fair/` |
-| Access mode | Anonymous, read-only |
+| Access mode | Anonymous, read-only, metadata-only |
+| `FAIR_SKILL_DIR` | The installed `fair` skill directory. The collector is `$FAIR_SKILL_DIR/scripts/hydroshare_collect.py` and the mapper is `$FAIR_SKILL_DIR/scripts/hydroshare_map.py`. |
 
 ## 1. Principles
 
 1. **Scope: model resources only.** The process applies only when the resource holds at least one ModelProgram or ModelInstance aggregation (Step 1). Otherwise stop and report that it does not apply.
-2. **`hsclient` is the only collection path.** Read HydroShare metadata and file information with the [`hsclient`](https://pypi.org/project/hsclient/) Python library. Do not scrape landing pages or hand-write REST calls. Landing pages render mostly unpopulated UI templates and can show values (for example "no keywords") that the metadata does not support.
-3. **Keep two metadata scopes apart.** *Global* metadata describes the whole resource. *Aggregation* metadata describes one aggregation (a grouping of files with its own metadata). Every collected value carries its scope, and so does every CodeMeta property built from it (section 3).
-4. **Download the minimum.** A FAIR assessment needs metadata and file listings, and at most a small README. It does not need the data. Log every content download with its reason.
-5. **Crosswalk first.** Resource-level metadata is mapped with the `FAIRRS-Evaluation` crosswalk `crosswalks/codemeta_hs_model_instance.md`. Aggregation-level metadata has no upstream crosswalk, so use the proposed one in Step 3 and label it as such.
-6. **The CodeMeta records are what is analysed.** Derive FAIR findings from CodeMeta. Record file-level facts as supplementary observations that are not scored.
-7. **Keep observed, inferred and unknown separate.** Tag each claim `Observed`, `Inferred` or `Unknown`. Never fill a missing value. A value copied from the global scope into an aggregation record is `Inferred` until the aggregation says it.
+2. **Run the maintained commands unchanged.** Collect with the maintained collector and map with the maintained mapper. Do not write, generate, or patch Python (or any other code) to extract HydroShare metadata or convert it to CodeMeta during an assessment, and do not hand-edit the snapshot or the mapper's output. The collector uses only the public [`hsclient`](https://pypi.org/project/hsclient/) interface. Do not scrape landing pages or hand-write REST calls; landing pages render mostly unpopulated UI templates and can show values (for example "no keywords") that the metadata does not support. If a command cannot handle a resource, record the step as blocked, keep the command's output and error as evidence, and report the defect to the skill maintainers.
+3. **Collection and mapping are separate operations.** Collection is the only step that uses the network and writes one saved snapshot. Mapping reads only that snapshot. To revise or repeat mapping, rerun the mapper on the same snapshot. Collect again only to refresh the evidence, which produces a new snapshot with a new retrieval time.
+4. **Keep two metadata scopes apart.** *Resource* (global) metadata describes the whole resource. *Aggregation* metadata describes one aggregation (a grouping of files with its own metadata). The snapshot stores them in separate sections, and every mapped CodeMeta value records its source scope, source field, and rule (Step 3).
+5. **Download the minimum.** A FAIR assessment needs metadata and file listings, and at most a small README. It does not need the data, and model contents are never executed. Log every content download with its reason.
+6. **The CodeMeta records are what is analysed.** Derive FAIR findings from the mapped CodeMeta records. Record file-level facts as supplementary observations that are not scored.
+7. **Keep observed, inferred and unknown separate.** Tag each claim `Observed`, `Inferred` or `Unknown`. Never fill a missing value. A value inherited from the resource into an aggregation record is `Inferred` until the aggregation declares it.
+8. **An incomplete collection is not an assessment.** A collection error is never evidence that metadata is absent. Do not map, score, or report FAIR status from an incomplete collection (Step 1).
 
-`FAIRRS-Evaluation` is an external repository (<https://github.com/CUAHSI/FAIRRS-Evaluation>). This process needs a local checkout of it. If it is not available, record that as a blocked step and stop after Step 1. Do not reconstruct the crosswalk from memory.
+`FAIRRS-Evaluation` is an external repository (<https://github.com/CUAHSI/FAIRRS-Evaluation>). Step 5 needs a local checkout of it for the FAIR-metric crosswalk and the evaluator. If it is not available, collection and mapping can still run, but record Steps 5a and 5b as blocked and report the assessment as incomplete. Do not reconstruct the crosswalk or the evaluator from memory.
 
 ```mermaid
 flowchart TD
-  A[0. Environment] --> B[1. Open resource and scope gate]
-  B -->|no ModelProgram or ModelInstance| X[Stop: not applicable]
-  B -->|in scope| C[2. Collect global and aggregation metadata]
-  C --> D[3. Normalize and map to CodeMeta]
+  A[0. Environment] --> B[1-2. Collect snapshot with the maintained collector]
+  B -->|exit 3: no ModelProgram or ModelInstance| X[Stop: not applicable]
+  B -->|exit 2: collection incomplete| Y[Stop: report incomplete collection]
+  B -->|exit 0: complete, in scope| D[3. Map snapshot with the maintained mapper]
   D --> E[4. Validate CodeMeta]
   E --> F[5. FAIR analysis per CodeMeta record]
   F --> G[6. Produce FAIR artifacts]
   G --> H[7. Coherence check and handoffs]
-  C -.-> S[Supplementary file evidence]
+  B -.-> S[Supplementary file evidence]
   S -.-> G
 ```
 
@@ -40,33 +40,24 @@ flowchart TD
 
 ### Step 0: Environment
 
-- Create a virtual environment inside the workspace (`python3 -m venv`) and install `hsclient` from PyPI. Record the installed `hsclient` and `hsmodels` versions.
+- Create a virtual environment inside the workspace (`python3 -m venv`) and install `hsclient` from PyPI. The collector records the installed `hsclient` and `hsmodels` versions in the snapshot. The mapper needs only the Python standard library.
 - Network hosts needed, each of which needs user approval: `pypi.org` and `files.pythonhosted.org` (install) and `www.hydroshare.org` (collection).
-- Use anonymous access (`HydroShare()` with no credentials). Do not call any write method. If the resource is private or discoverable only, the request fails with a 401. Record the resource as blocked and do not ask for credentials unless the user offers them.
-- The evaluator's `environment.yml` pins Python 3.10 and a `hsclient` git branch. Use the PyPI release by default. Switch to the pinned branch only if the PyPI release mishandles file paths that contain spaces, and record why.
+- Collection is anonymous (`HydroShare()` with no credentials) and calls no write or download method. A private or discoverable-only resource fails to open; the collector records that as a collection failure. Do not ask for credentials unless the user offers them.
+- If `hsclient` cannot be installed or HydroShare cannot be reached, record the environment as blocked and stop. Do not substitute another collection method or report results that were not collected.
 
-### Step 1: Open the resource and apply the scope gate
+### Steps 1–2: Collect the snapshot and apply the scope gate
 
-1. Extract `RESOURCE_ID` from `RESOURCE_URL`: the last 32-character path segment (strip any trailing slash or path beyond it first). Reject the input and stop if no 32-character segment is found.
-2. Open the resource with `HydroShare().resource(RESOURCE_ID)`. This reads the resource map and the global metadata (`res.metadata`). It does not download data.
-3. Load the aggregations with `res.aggregations()`. Each aggregation exposes its own metadata as `agg.metadata`. Its `type` is an `AggregationType`. The in-scope values are `ModelProgram` (`AggregationType.ModelProgramAggregation`) and `ModelInstance` (`AggregationType.ModelInstanceAggregation`). Other values (`Generic`, `FileSet`, `GeoFeature`, `GeoRaster`, `NetCDF`, `TimeSeries`, `RefTimeseries`, `CSV`) are out of scope.
-   - `hsclient` has no way to read an aggregation's type without loading its metadata, so this call requests one small metadata file per aggregation (in a thread pool). Resources with hundreds of aggregations make hundreds of requests. Log the aggregation count and elapsed time. If the count is large, tell the user before proceeding.
-   - Filter by `agg.metadata.type` in Python rather than relying on the keyword filters of `aggregations()`.
-   - Aggregations can contain further aggregations (every aggregation has its own `aggregations()` method, for example FileSets). Descend into them and de-duplicate by `agg.metadata.url`.
-   - Use public attributes (`agg.metadata`, `agg.files()`). Do not use `_retrieved_metadata` or other underscore attributes. They are unset until the metadata has been loaded.
-4. Decide scope.
-   - **In scope:** at least one aggregation of type `ModelProgram` or `ModelInstance`. Continue.
-   - **Not in scope:** none found. **Stop.** Report the aggregation types and counts that were observed, state that this process does not apply, and write no artifacts from it. If a FAIR Management Plan is being produced for other reasons, add the resource to the Research Object Inventory with the note "no ModelProgram or ModelInstance aggregation; HydroShare model process not applied", and continue under the skill's general workflow.
-   - **Cannot decide:** the call raised an error. Aggregation metadata that fails `hsmodels` validation can raise `pydantic.ValidationError` from the whole call, because `hsclient` loads every aggregation's metadata to build typed aggregations (observed in the upstream query script, which catches it). Record the scope as `Unknown`, report the error, and do not guess. A 401 means the resource is not anonymously readable (see Step 0).
+Run the collector with the resource URL or id:
 
-Legacy HydroShare "Model Program Resource" or "Model Instance Resource" types are not aggregations and do not satisfy the gate.
+```bash
+python3 "$FAIR_SKILL_DIR/scripts/hydroshare_collect.py" "$RESOURCE_URL" --out omf-artifacts/fair/raw/hydroshare-snapshot.json
+```
 
-### Step 2: Collect global and aggregation metadata
-
-Write everything to one raw snapshot (for example `omf-artifacts/fair/raw/hydroshare-snapshot.json`) with a retrieval timestamp and the `hsclient` and `hsmodels` versions. Every later step reads the snapshot, so the network is not used again. Keep the two scopes in separate sections:
+The collector opens the resource, reads the resource metadata, system metadata and file listing, and walks every aggregation, including aggregations nested inside others (for example a FileSet), recording each once. For each ModelProgram and ModelInstance aggregation it keeps the complete aggregation metadata and file listing. Other aggregation types are inventoried by `type`, `url` and `title` only. It does not store creator or contributor email addresses, phone numbers, or postal addresses. The snapshot looks like this:
 
 ```json
 {
+  "resource_id": "...",
   "retrieved_at": "...",
   "versions": {"hsclient": "...", "hsmodels": "..."},
   "scope_gate": {"aggregation_count": 0, "type_counts": {}, "in_scope": true},
@@ -75,123 +66,109 @@ Write everything to one raw snapshot (for example `omf-artifacts/fair/raw/hydros
     {"url": "...", "type": "ModelProgram", "parent": null, "metadata": {}, "files": []}
   ],
   "other_aggregations": [{"url": "...", "type": "...", "title": "..."}],
-  "downloads": []
+  "collection": {"status": "complete", "errors": []}
 }
 ```
 
-**Global scope (whole resource):**
+Act on the exit status:
 
-| What | Accessor | Notes |
-|------|----------|-------|
-| Descriptive metadata (title, abstract, creators, contributors, subjects, rights, relations, funding, coverage, dates) | `res.metadata` | An `hsmodels` object. Check attribute names against the installed `hsmodels` version. |
-| System metadata (created, modified, status, owner, resource type) | `res.system_metadata()` | JSON from the sysmeta endpoint. |
-| Resource file listing | `res.files()` | `path`, `name`, `extension`, `folder`, `checksum` (MD5), `url`. There is **no size attribute**. Record sizes as `Unknown`. |
+| Exit | Meaning | Action |
+|---|---|---|
+| `0` | Collection complete; at least one ModelProgram or ModelInstance aggregation. | Continue to Step 3. |
+| `3` | Collection complete; no ModelProgram or ModelInstance aggregation. | **Stop.** Report the observed aggregation types and counts from `scope_gate.type_counts`, state that this process does not apply, and write no artifacts from it. If a FAIR Management Plan is being produced for other reasons, add the resource to the Research Object Inventory with the note "no ModelProgram or ModelInstance aggregation; HydroShare model process not applied", and continue under the skill's general workflow. |
+| `2` | Collection incomplete. The snapshot is written with `collection.status` `failed` and each failed scope and error message under `collection.errors`. | **Stop.** Do not map, score, or report FAIR status. Report the failed scopes and errors, keep the partial snapshot as evidence, and record each affected object's status as `Unknown (collection incomplete)`. When `scope_gate.in_scope` is `null`, scope itself is `Unknown`. Access denial (for example `401`), request failures, and metadata that `hsmodels` cannot parse are collection failures, never missing metadata. |
+| `1` | Invalid resource identifier, or `hsclient` not installed. No snapshot. | Fix the input or the environment (Step 0), or record the step as blocked. |
 
-**Aggregation scope (each ModelProgram and ModelInstance aggregation):**
+Blank, null, and empty optional fields are not collection errors. They stay in the snapshot as collected and are assessed as missing evidence in Step 5, without invented values.
 
-| What | Accessor | Notes |
-|------|----------|-------|
-| Aggregation metadata | `agg.metadata` | Serialize with the pydantic model's `model_dump(mode="json")`. Fields are listed in Step 3. |
-| Aggregation files | `agg.files()` | Same `File` attributes as above, and also no size. |
-| Aggregation location | `agg.metadata.url`, `agg.metadata_path` | `url` is the aggregation's own HydroShare URL. |
+Legacy HydroShare "Model Program Resource" or "Model Instance Resource" types are not aggregations and do not satisfy the gate.
 
-For all other aggregation types, store only `type`, `url` and `title` under `other_aggregations`. They are context for the inventory and are not crosswalked.
+Do not call `hsclient` download methods (`res.download()`, `folder_download`, `file_download`, `aggregation_download`, `agg.as_data_object()`) or any write or structural method (`save`, `delete`, `file_upload`, `file_aggregate`, `aggregation_remove`, `aggregation_move`, `aggregation_delete`, `set_sharing_status`, and similar). One small README download is allowed only when a stated question needs it. Record that download (file, size, reason) in the assessment report and provenance manifest, not in the snapshot.
 
-Do not use these:
+Aggregation `additional_metadata` is free text and is stored as collected. Do not repeat personal data from it in any artifact.
 
-- `res.download()`, `folder_download`, `file_download`, `aggregation_download` and `agg.as_data_object()` (content downloads). One small README download is allowed only when a stated question needs it.
-- Every write or structural method: `save`, `delete`, `file_upload`, `file_aggregate`, `aggregation_remove`, `aggregation_move`, `aggregation_delete`, `set_sharing_status`, and similar.
+### Step 3: Map the snapshot to CodeMeta
 
-Rules:
+Run the mapper on the saved snapshot. It uses no network access:
 
-- **Exclude author email addresses and other unnecessary personal data** from the snapshot. Keep profile URLs and ORCID identifiers. Aggregation metadata has no creator fields, but `additional_metadata` is free text, so check it before storing.
-- Record each content download (file, size, reason) under `downloads`.
+```bash
+python3 "$FAIR_SKILL_DIR/scripts/hydroshare_map.py" omf-artifacts/fair/raw/hydroshare-snapshot.json --out-dir omf-artifacts/fair/codemeta
+```
 
-### Step 3: Normalize and map to CodeMeta
+It writes:
 
-Build one CodeMeta record for the resource (global scope) and one for each in-scope aggregation. A ModelProgram is software, so its record is a CodeMeta `SoftwareSourceCode`. A ModelInstance is a configured model run (inputs, and optionally outputs). CodeMeta fits it only loosely, and the report must say so.
+- `resource-codemeta.json`: the standalone resource record, mapped from resource metadata only;
+- `aggregation-<n>-codemeta.json`: one record per ModelProgram or ModelInstance aggregation, in snapshot order. Several physical files in one aggregation still give one record, and other aggregation types give none;
+- `mapping-report.json`: for every record, the CodeMeta values, their `provenance`, and, for aggregations, `presence`, `quality_issues` and `conflicts`. Name each aggregation record in the inventory by its `url` as given in the report.
 
-**3.1 Global scope: strict resource record.** The crosswalk and `schemas/hydroshare/hydroshare2codemeta.py` use HydroShare discovery-style field names (`title`, `abstract`, `authors`, `short_id`, `link`, `availability`, `owner`, and so on). `hsclient` exposes differently named attributes, so write a small adapter that renames the global snapshot fields. Then apply `codemeta_hs_model_instance.md` as written, with no aggregation values. Output: `codemeta-resource-strict.json`.
+Exit `1` means the snapshot is incomplete or unreadable, and the mapper writes nothing. Return to Step 1 and do not work around it. Exit `3` means the snapshot holds no ModelProgram or ModelInstance aggregation: apply the Step 1 stop. Report the records separately and do not merge them.
 
-| HydroShare (global) | CodeMeta |
+A ModelProgram is software, so its record is a CodeMeta `SoftwareSourceCode`. A ModelInstance is a configured model run (inputs, and optionally outputs). The mapper also writes it as `SoftwareSourceCode`, which fits only loosely. The report says so in `notes.modelinstance_codemeta_fit`, and the assessment must say so too.
+
+**3.1 Resource record.** The standalone resource record is independent of the aggregation rules below:
+
+| HydroShare (resource) | CodeMeta |
 |---|---|
 | `title` | `name` |
 | `abstract` | `description` |
-| `author`, `authors` | `author` |
-| `author_link`, `short_id` | `identifier` |
-| `contributor` | `contributor` |
-| `subject` | `keywords` |
-| `type` | `applicationCategory` |
-| `link` | `codeRepository` |
-| `created`, `modified` | `dateCreated`, `dateModified` |
-| `availability` | `license` |
-| `owner` | `maintainer` |
-| `availabilityurl`, `geo` | no CodeMeta target |
+| `creators` (in order) | `author` |
+| `subjects` | `keywords` |
+| `rights` (`url`, else `statement`) | `license` |
+| `identifier` (else `url`) | `identifier` |
 
-**3.2 Aggregation scope: proposed crosswalk.** `FAIRRS-Evaluation` has no crosswalk for aggregation metadata. The upstream file named `codemeta_hs_model_instance.md` covers only the global fields above. The table below is therefore a **proposal** derived from the `hsmodels` aggregation field definitions and CodeMeta 3.0 terms. Label every output built from it `extended`, and report it upstream as a suggested crosswalk.
+Every other resource field stays unmapped in the snapshot (issue D).
 
-Fields common to every aggregation type (`hsmodels` `BaseAggregationMetadataIn` plus `type`, `url`, `rights`):
+**3.2 Aggregation mapping.** `FAIRRS-Evaluation` has no crosswalk for aggregation metadata. The mapper's aggregation mapping is therefore a **proposal** derived from the `hsmodels` aggregation field definitions and CodeMeta 3.0 terms. Label the aggregation records `extended`, and report the mapping upstream as a suggested crosswalk.
 
-| Aggregation field | CodeMeta | Basis | Note |
-|---|---|---|---|
-| `title` | `name` | Direct | If absent, inherit the resource title and tag it `Inferred`. |
-| `subjects` | `keywords` | Direct | |
-| `rights` (use `rights.url`; keep `rights.statement` as evidence) | `license` | Direct | Takes precedence over any resource-level licence for this record. Keep the URL. Add an SPDX identifier only for an exactly matching well-known licence URL, tagged `Inferred`. |
-| `url` | `identifier` | Direct | The aggregation's own HydroShare URL. It is not a DOI. The resource DOI belongs to the whole resource. |
-| `type` | `applicationCategory` | Direct | `ModelProgram` or `ModelInstance`. |
-| `language` | no CodeMeta target | | This is the metadata language, not a programming language. |
-| `additional_metadata` | no CodeMeta target | | Free-text key-value pairs. Keep in the snapshot. A key named `Description` may feed `description` in the extended record, tagged `Inferred`. |
-| `spatial_coverage`, `period_coverage` | no CodeMeta target | | Same gap as the resource-level `geo`. Report it as supplementary evidence. |
+| Aggregation field | CodeMeta | Note |
+|---|---|---|
+| `url` | `identifier` | The aggregation's own HydroShare URL. It is not a DOI. The resource DOI belongs to the whole resource. |
+| `title` | `name` | 3.3 |
+| `additional_metadata` key `Description` | `description` | 3.3. `hsmodels` aggregations have no abstract. |
+| `rights` (`url`, else `statement`) | `license` | 3.3 |
+| `subjects` | `keywords` | Aggregation only (3.3). |
+| `release_date` | `datePublished` | CodeMeta has no release-date term. Report the choice. |
+| `version` | `version` | |
+| `code_repository` | `codeRepository` | The real source repository (issue F). |
+| `website` | `url` | A site maintained by the model developers. |
+| `programming_languages` | `programmingLanguage` | |
+| `operating_systems` | `operatingSystem` | |
+| `executed_by` (ModelInstance) | `softwareRequirements` | The URL of the ModelProgram that runs this instance, mapped only when the field is present and never inferred from similar names, shared files, or co-location. The provenance entry gives a `rationale` and a `resolution`: `same-resource-modelprogram` when it matches a ModelProgram `url` in the same resource (scheme `http`/`https` and any fragment ignored), otherwise `external-or-unresolved`. A missing value is listed under `quality_issues`. |
 
-ModelProgram fields (`ModelProgramMetadata`):
+Kept in the snapshot without a CodeMeta target, as supplementary evidence: `type`, `language` (the metadata language, not a programming language), `spatial_coverage`, `period_coverage`, ModelProgram `file_types` and `program_schema_json`, and ModelInstance `includes_model_output`, `program_schema_json` and `program_schema_json_values`.
 
-| Aggregation field | CodeMeta | Basis | Note |
-|---|---|---|---|
-| `version` | `softwareVersion` | Direct | |
-| `programming_languages` | `programmingLanguage` | Direct | |
-| `operating_systems` | `operatingSystem` | Direct | |
-| `release_date` | `datePublished` | Inferred | CodeMeta has no release-date term. Report the choice. |
-| `code_repository` | `codeRepository` | Direct | The real source repository. See issue F. |
-| `website` | `url` | Direct | A site maintained by the model developers. |
-| `file_types` (each entry has a `type` and a `url`) | `type` `modelSoftware` or `modelEngine`: `downloadUrl`. `modelDocumentation`: `softwareHelp`. `modelReleaseNotes`: `releaseNotes`. | Inferred | The four `ModelProgramFileType` terms were read from `hsmodels` source. Check them against the installed version. Check that `codemeticulous` accepts `softwareHelp` and `releaseNotes` as written. |
-| `program_schema_json` | no CodeMeta target | | A machine-readable parameter schema. Record it as supplementary evidence. |
+**3.3 Inheritance, presence, and conflicts.** Aggregation metadata has **no creators, abstract, or created and modified dates**. Parent inheritance is a fixed allowlist, not a general merge. The mapper applies it as follows:
 
-ModelInstance fields (`ModelInstanceMetadata`):
-
-| Aggregation field | CodeMeta | Basis | Note |
-|---|---|---|---|
-| `executed_by` | `softwareRequirements` | Direct (explicit relationship) | The URL of the ModelProgram that runs this instance. Map it only when the field is present; never infer it from similar names, shared files, or co-location, and leave it absent (reported as a metadata-quality issue) when missing. Check whether it resolves to a ModelProgram aggregation in the same resource by comparing `url` after normalizing scheme (`http` and `https`) and dropping any fragment. If it does not resolve, keep the URL and mark it `external or unresolved`. |
-| `includes_model_output` | no CodeMeta target | | The instance also holds results. Say so in the inventory. |
-| `program_schema_json`, `program_schema_json_values` | no CodeMeta target | | Machine-readable parameter schema and values. Supplementary evidence. |
-
-**3.3 Inheritance and conflicts (aggregation record).** Aggregation metadata has **no creators, abstract, or created and modified dates** (an abstract exists only for time series). Parent inheritance is a fixed allowlist, not a general merge. Build each aggregation record in this order, and record the origin of every property in a field-origin table (`Aggregation`, `Global-inherited`, or `Unknown`):
-
-1. Use the aggregation's own value when it has a non-empty one. Null, empty, and whitespace-only values count as absent. For `description`, the aggregation's own value is an `additional_metadata` entry named `Description` (3.2).
-2. Otherwise inherit from the global scope only for these properties. Tag each one `Inferred` and `Global-inherited`:
+1. It uses the aggregation's own value when it has a non-empty one. Null, empty, and whitespace-only values count as absent.
+2. Otherwise it inherits from the resource only for these properties:
    - `author` from the resource creators, in their listed order. The resource's authors may not be the model's developers.
    - `license` from the resource rights.
-   - `name` from the resource title (3.2). Keep an explicit aggregation title even if it is generic, such as `model-program`, and report it as a metadata-quality issue instead of renaming it.
-   - `description` from the resource abstract. **This fallback is provisional.** A resource abstract may not describe each aggregation accurately, especially when the resource holds several models, so say that the policy is provisional and still under review.
-3. Do not inherit anything else. Take `keywords` only from the aggregation subjects, even when that list is empty. Use the aggregation URL as `identifier`. The resource DOI identifies the whole resource, not this aggregation. `softwareVersion`, `codeRepository`, `url`, `programmingLanguage`, `operatingSystem` and `datePublished` come only from the aggregation. Resource ownership does not make anyone a `maintainer`. Resource created, modified and publication dates are not `dateCreated`, `dateModified` or `datePublished` for the software. Leave these `Unknown` when the aggregation does not supply them.
-4. Where both scopes give different values for `name`, `author`, `license`, `description` or `keywords`, the aggregation record uses the aggregation value. The resource-level value stays in the strict record. List every difference in the report as a conflict. Do not merge keyword lists.
+   - `name` from the resource title. An explicit aggregation title is kept even if it is generic, such as `model-program`, and listed as a `generic-title` quality issue instead of being renamed.
+   - `description` from the resource abstract. **This fallback is provisional and requires future discussion.** A resource abstract may not describe each aggregation accurately, especially when the resource holds several models. Every finding that relies on an inherited description must say that the policy is provisional and under review.
+3. It inherits nothing else. `keywords` come only from the aggregation subjects, even when that list is empty. The resource DOI or identifier is never the aggregation `identifier`. `version`, `codeRepository`, `url`, `programmingLanguage`, `operatingSystem` and `datePublished` come only from the aggregation. Resource ownership does not make anyone a `maintainer`, and resource created, modified and publication dates are not software dates. These properties stay absent (`Unknown`) when the aggregation does not supply them.
+4. Where both scopes give different values for `name`, `author`, `license`, `description` or `keywords`, the aggregation record uses the aggregation value and `conflicts` lists the difference with the value used. Keyword lists are compared without regard to order and are never merged.
 
-The maintained mapper's report uses its own field names for the same ideas. Each `provenance` entry gives a `scope` and a `rule`. Scope `aggregation` with rule `direct` means `Aggregation`. Scope `resource` with rule `inherited-parent` means `Global-inherited`. Rule `inherited-parent-provisional` means `Global-inherited` under the provisional description policy. A property with no provenance entry is `Unknown`. Rule `explicit-relationship` marks a ModelInstance `softwareRequirements` value taken from `executed_by`; its entry also gives a `rationale` and a `resolution` (`same-resource-modelprogram` or `external-or-unresolved`). Generic titles and missing `executed_by` values are listed under `quality_issues`. When ModelInstance records are present, `notes.modelinstance_codemeta_fit` states that they fit CodeMeta only loosely. Differences between the two scopes are listed under `conflicts`, together with the value used.
+How to read the report:
+
+| Report entry | Meaning | Field-origin label |
+|---|---|---|
+| `provenance` scope `aggregation`, rule `direct` | Declared by the aggregation | `Aggregation` (`Observed`) |
+| `provenance` scope `resource`, rule `inherited-parent` | Inherited from the resource | `Global-inherited` (`Inferred`) |
+| `provenance` rule `inherited-parent-provisional` | Description inherited under the provisional policy | `Global-inherited` (`Inferred`, provisional) |
+| `provenance` rule `explicit-relationship` | ModelInstance `softwareRequirements` from `executed_by` | `Aggregation` (`Observed`) |
+| No `provenance` entry | Not supplied | `Unknown` |
+
+Each aggregation record's `presence` table gives, per CodeMeta property, `present` and an `origin` of `direct`, `inherited`, or `null`. An inherited description also carries `policy: provisional`.
 
 **3.4 Issues to raise rather than resolve silently.**
 
-- **A. `availability` → `license` is a category error.** `availability` is a status such as `published`, not a licence. The strict resource record keeps the crosswalk as written. In aggregation records, use `rights` as above. Report the difference to the crosswalk maintainers.
+- **A. The upstream crosswalk maps `availability` → `license`, which is a category error.** `availability` is a status such as `published`, not a licence. The mapper uses `rights` instead. Report the difference to the crosswalk maintainers.
 - **B. The crosswalk named "model instance" holds only global fields.** It has no aggregation-level fields, and nothing for ModelProgram or ModelInstance specifics. 3.2 is the proposal that fills that gap.
-- **C. `hydroshare2codemeta.py` has behaviour to avoid.** Verify these against the checked-out version before relying on them.
-  - It sets `codeRepository` to the HydroShare base URL, not the resource URL.
-  - It builds `identifier` only when `availability` is `["published"]`.
-  - It leaves `license` unset.
-  - It adds a `review` ("Reviewed and accepted for publication in HydroShare") to every published resource. That claim has no supporting evidence and would make the R3 check pass wrongly. **Do not carry it over.**
-- **D. Useful global fields have no crosswalk entry.** These are `funder`, related resources (`isBasedOn` or `relatedLink`), `citation`, `datePublished`, `fileSize` and `hasPart`. Add them only to extended records, each marked as an extension.
-- **E. Aggregation-level fields lack identity and credit.** There is no creator, date, or persistent identifier at aggregation scope (3.3). Report this as a limit of the source metadata, not as a defect of the resource.
-- **F. `codeRepository` has two meanings.** The global crosswalk puts the HydroShare landing page there. A ModelProgram aggregation's `code_repository` is the actual source repository. In the aggregation record, use the aggregation value. Put the resource landing page in `relatedLink` (check that `codemeticulous` accepts it) and keep `codeRepository` unset if the aggregation has no repository. Tag any fallback `Inferred`.
-- **G. Upstream precedent is partial.** `schemas/hydroshare/utils/query_hydroshare_repository.py` already reads ModelProgram aggregation fields with `hsclient`. It keeps only the first ModelProgram (marked as a TODO), reads a private attribute, and signs in interactively. Do not copy those behaviours.
-
-Outputs: `codemeta-resource-strict.json` (global, crosswalk as written) and one `codemeta-aggregation-<n>.json` per in-scope aggregation (extended). Name each file in the inventory by the aggregation's `url`. Report the records separately and do not merge them.
+- **C. Do not carry over `hydroshare2codemeta.py` behaviour.** In particular, its `review` ("Reviewed and accepted for publication in HydroShare"), added to every published resource, has no supporting evidence and would make the R3 check pass wrongly. The maintained mapper does not add it.
+- **D. Useful resource fields have no mapping.** These are `contributors`, `awards` (funding), `relations`, `citation`, and dates. They remain in the snapshot. Report them as supplementary evidence. Do not add them to the CodeMeta records by hand.
+- **E. Aggregation-level fields lack identity and credit.** There is no creator, date, or persistent identifier at aggregation scope. Report this as a limit of the source metadata, not as a defect of the resource.
+- **F. `codeRepository` has two meanings.** The upstream global crosswalk puts the HydroShare landing page there. A ModelProgram's `code_repository` is the actual source repository, and the mapper uses only that, leaving `codeRepository` absent when the aggregation has none.
+- **G. Upstream precedent is partial.** `schemas/hydroshare/utils/query_hydroshare_repository.py` in `FAIRRS-Evaluation` keeps only the first ModelProgram, reads a private attribute, and signs in interactively. The maintained collector does none of these. Do not copy those behaviours.
 
 ### Step 4: Validate
 
@@ -201,7 +178,7 @@ Validate every record with `codemeticulous`, the validator the evaluator uses. I
 
 Analyse each record separately. A ModelProgram, a ModelInstance and the resource that contains them are different research objects.
 
-**5a. Property coverage (primary).** Use `crosswalks/codemeta_fairmetrics.md`. For each FAIR metric (FM-F1A to FM-R1.3), record which CodeMeta properties are present, empty or absent in each record. For each property, also record its scope (`Global`, `Aggregation`, `Global-inherited`). Output: a metric-by-property table per record.
+**5a. Property coverage (primary).** Use `crosswalks/codemeta_fairmetrics.md`. For each FAIR metric (FM-F1A to FM-R1.3), record which CodeMeta properties are present or absent in each record. An inherited value counts as present. Give each property its origin from `presence` (`Aggregation`, `Global-inherited`, or `Unknown`) and keep that origin visible in every finding. A metric met only through an inherited value is met `Inferred`, not by direct aggregation declaration. Output: a metric-by-property table per record with an origin column.
 
 **5b. `fair4rs_comses` evaluator.** Run it as `python main.py --file <codemeta.json> --output <dir>` from `evaluators/fair4rs_comses`. It needs `codemeticulous`, `pydantic`, `requests` and `pandas`. Include these caveats in the report:
 
@@ -212,21 +189,23 @@ Analyse each record separately. A ModelProgram, a ModelInstance and the resource
   - `evalR1_2` is fixed to `False` and has weight 0.
 - `evalA1_1` and `evalA1_2` resolve URLs over the network, so results can differ between runs. Record the run date.
 - Report weighted scores with the evaluator's weights. Do not present them as a verdict.
+- The evaluator cannot see field origin. Where a passing indicator rests on an inherited value, say so beside the score.
 
-**5c. Per-object status.** Add one Research Object Inventory entry for each of: the resource (as the container), every ModelProgram aggregation, and every ModelInstance aggregation. Give each its own Findable, Accessible, Interoperable and Reusable status, based on its own CodeMeta record and file listing. State where a status rests on an inherited (`Global-inherited`) value, because that makes it `Inferred`. In particular, an aggregation has no DOI of its own, so its Findable status depends on the resource DOI plus its aggregation URL. Do not report that as the aggregation having a persistent identifier. Other aggregation types appear only in the notes as context.
+**5c. Per-object status.** Add one Research Object Inventory entry for each of: the resource (as the container), every ModelProgram aggregation, and every ModelInstance aggregation. Give each its own Findable, Accessible, Interoperable and Reusable status, based on its own CodeMeta record and file listing. A status that rests on an inherited value is `Inferred`; name the inherited property. A status that rests on an inherited description also states that the description policy is provisional. An aggregation has no DOI of its own, so its Findable status depends on the resource DOI plus its aggregation URL. Do not report that as the aggregation having a persistent identifier. Other aggregation types appear only in the notes as context.
 
 **5d. Supplementary observations (not scored).** CodeMeta cannot express some problems. Record them beside the scores, each tagged by confidence:
 
+- The mapper's `quality_issues` (generic titles, missing `executed_by`) and `conflicts`.
 - Aggregation metadata that is empty where the type expects a value (for example a ModelProgram with no `version`, `code_repository` or `rights`).
-- A ModelInstance whose `executed_by` does not resolve to a ModelProgram, and ModelInstances with `includes_model_output` true but no listed output files.
-- Presence and reachability of `program_schema_json` and `program_schema_json_values`. Test reachability only if a metadata-only request is enough. Otherwise leave it `Unknown`.
+- A ModelInstance whose `softwareRequirements` resolution is `external-or-unresolved`, and ModelInstances with `includes_model_output` true but no listed output files.
+- Presence of `program_schema_json` and `program_schema_json_values` in the snapshot. Leave their reachability `Unknown`. Testing it would need a request outside the collector.
 - Spatial and temporal coverage at each scope (no CodeMeta target).
-- Files whose checksum or name does not match what the README or metadata describes. Sizes are not available through `hsclient`. If size matters, name the source and mark the finding `Unconfirmed`.
+- Files whose name does not match what the README or metadata describes. Sizes are not available through `hsclient`. If size matters, name the source and mark the finding `Unconfirmed`.
 - File names with spaces or other non-portable characters, and documentation in non-machine-readable formats.
 
 For each finding, name the scope the owners would edit to fix it: the resource metadata, or the metadata of a named aggregation.
 
-**5e. Actionable recommendations.** Derive one recommendation for each absent or empty CodeMeta property found in 5a, each negative or not-evidenced indicator from 5b, and each 5d supplementary observation that names a concrete gap. Every recommendation states:
+**5e. Actionable recommendations.** Derive one recommendation for each absent CodeMeta property found in 5a, each negative or not-evidenced indicator from 5b, and each 5d supplementary observation that names a concrete gap. Where a property is present only by inheritance and the aggregation has a field for it (`title`, `rights`, or an `additional_metadata` `Description`), recommend declaring it directly on the aggregation. Every recommendation states:
 
 - the FAIR sub-criterion it addresses (the 5a metric, or the 5b indicator);
 - the CodeMeta property involved;
@@ -242,28 +221,32 @@ Write under `omf-artifacts/fair/`:
 | Artifact | Required | Notes |
 |---|---|---|
 | `fair-management-plan.md` | Yes | Use `assets/FAIR-MP-TEMPLATE.md`. The Research Object Inventory is canonical and carries the per-object status. |
-| `fair-assessment-report.md` | Yes | Per-object detail, the field-origin tables, evaluator logs, caveats and the issues A to G. |
-| `codemeta-resource-strict.json`, `codemeta-aggregation-<n>.json` | Yes | Derived from the snapshot. |
+| `fair-assessment-report.md` | Yes | Per-object detail, field-origin tables, the provisional description policy wherever it applies, evaluator logs, caveats and the issues A to G. |
+| `raw/hydroshare-snapshot.json` | Yes | Collector output, unedited. |
+| `codemeta/resource-codemeta.json`, `codemeta/aggregation-<n>-codemeta.json`, `codemeta/mapping-report.json` | Yes | Mapper output, unedited. |
 | `provenance-manifest.json` | Yes | From `assets/provenance-manifest-template.json`, checked against the schema. |
-| `license-inventory.md` | Yes | One row per object. The resource licence and each aggregation licence are listed separately, and differences are flagged. Upstream source terms stay `Unknown` unless stated in the metadata. |
+| `license-inventory.md` | Yes | One row per object. The resource licence and each aggregation licence are listed separately, with inherited licences marked and differences flagged. Upstream source terms stay `Unknown` unless stated in the metadata. |
 | `stewardship-checklist.md` | Yes | The actionable recommendations from 5e, grouped by scope (resource vs. a named aggregation). Each entry cites its FAIR sub-criterion, CodeMeta property, and the HydroShare field to change. |
 | `dmp.md` or `smp.md` | Only if a funder requires it | Derive from the FAIR Management Plan. |
 
+When collection stopped at exit `2`, write only the snapshot, a `fair-assessment-report.md` that states the collection is incomplete and lists the recorded errors, and the matching provenance entries. Do not write CodeMeta records, scores, or FAIR status.
+
 Provenance manifest:
 
-- Entities: the snapshot, every CodeMeta file, and each artifact.
-- Activities: scope-gate, collect (global), collect (aggregation), normalize, map, validate, evaluate and report.
-- Record the versions of `hsclient`, `hsmodels`, `codemeticulous`, the evaluator, and the crosswalk commit. State that the aggregation crosswalk is the proposal in this asset.
-- Set `raw_prompt_recorded` to `false`. Add a privacy note that author emails were excluded.
+- Entities: the snapshot, every mapper output file, and each artifact.
+- Activities: collect (the collector run, including its scope gate), map (the mapper run), validate, evaluate and report. Record each command line, its exit status, and the skill's Git revision or content digest of the scripts.
+- Record the versions of `hsclient` and `hsmodels` (from the snapshot), `codemeticulous`, the evaluator, and the crosswalk commit. State that the aggregation mapping is the proposal in 3.2 and that description inheritance is provisional.
+- Set `raw_prompt_recorded` to `false`. Add a privacy note that creator contact details were excluded.
 
 ### Step 7: Coherence check and handoffs
 
+- Every CodeMeta record and the snapshot are the unedited outputs of the maintained commands, and the manifest records the commands that produced them.
 - Names, identifiers, licences and dates agree across all artifacts, or each difference is listed as a conflict.
 - Every ModelInstance-to-ModelProgram link in the records matches the inventory.
 - Other artifacts refer to the inventory and do not redefine objects.
 - Every recommendation in `stewardship-checklist.md` traces back to a finding in 5a, 5b or 5d; no recommendation introduces a gap that wasn't scored or observed.
-- Every claim carries an `Observed`, `Inferred` or `Unknown` tag. Every inherited value is `Inferred`.
-- Nothing implies verification that did not happen. For example, do not state that a DOI resolves unless it was resolved during the run.
+- Every claim carries an `Observed`, `Inferred` or `Unknown` tag. Every inherited value is `Inferred` and named as inherited, and every reliance on an inherited description is marked provisional.
+- Nothing implies verification that did not happen. For example, do not state that a DOI resolves unless it was resolved during the run, and do not describe an incomplete collection as an assessment.
 - Model structure, parameterization and calibration go to `omfa`. Narrative documentation of the model goes to `document`. Neither is judged here.
 
 ## 3. Scope limits
@@ -272,5 +255,5 @@ Provenance manifest:
 - Nothing is changed in the HydroShare resource, the crosswalk, the converter or the evaluator. Report suggested changes only.
 - Scientific correctness of the model or data is not assessed.
 - Resources without a ModelProgram or ModelInstance aggregation are out of scope for this process.
-- Behaviours of `hsclient`, `hsmodels` and the evaluator were read from source. They are `Observed` for the versions that were read and must be re-checked against the installed versions.
-- The aggregation crosswalk in 3.2 is a proposal and has not been reviewed by the HydroShare, CodeMeta or FAIRRS-Evaluation maintainers.
+- Behaviours of `hsclient`, `hsmodels` and the evaluator were read from source or observed for specific versions. Remote metadata changes over time, so each assessment reports the versions and retrieval time recorded in its own snapshot.
+- The aggregation mapping in 3.2 is a proposal and has not been reviewed by the HydroShare, CodeMeta or FAIRRS-Evaluation maintainers. The description-inheritance fallback in 3.3 is provisional.

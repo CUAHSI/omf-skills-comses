@@ -24,10 +24,18 @@ files, or co-location, and an absent value is reported rather than guessed.
 
 Mapping refuses to run against an incomplete collection
 (snapshot["collection"]["status"] != "complete") and fails loudly instead of
-producing apparently-complete output.
+producing apparently-complete output. It also stops, writing nothing, when a
+complete snapshot holds no ModelProgram or ModelInstance aggregation.
+
+Each aggregation record in the report carries a `presence` table: inherited
+values count as present but keep origin "inherited" (and policy "provisional"
+for description), distinct from origin "direct" aggregation declarations.
 
 Usage:
     python3 hydroshare_map.py <snapshot.json> --out-dir <dir>
+
+Exit status: 0 mapped; 1 incomplete collection or unreadable snapshot;
+3 no ModelProgram or ModelInstance aggregation (assessment does not apply).
 """
 
 from __future__ import annotations
@@ -58,6 +66,27 @@ EXECUTION_RATIONALE = (
 
 class MappingError(Exception):
     """Raised when mapping cannot proceed against the given snapshot."""
+
+
+class OutOfScopeError(MappingError):
+    """Raised when a complete snapshot holds no ModelProgram or ModelInstance aggregation."""
+
+
+# CodeMeta properties the aggregation mapping can supply, reported in each record's `presence`.
+PRESENCE_FIELDS = (
+    "identifier",
+    "name",
+    "description",
+    "author",
+    "license",
+    "keywords",
+    "datePublished",
+    "version",
+    "codeRepository",
+    "url",
+    "programmingLanguage",
+    "operatingSystem",
+)
 
 
 def _creator_to_codemeta(creator: dict) -> dict:
@@ -199,10 +228,11 @@ def map_aggregation(
     mapping.put("operatingSystem", "operating_systems", metadata.get("operating_systems"))
 
     # Keywords never inherit, but a differing parent list is still reported.
+    # Subject order is not meaningful (hsmodels may return it in any order), so compare as sets.
     subjects = metadata.get("subjects") or []
     parent_subjects = parent_metadata.get("subjects") or []
     mapping.put("keywords", "subjects", subjects)
-    if subjects and parent_subjects and subjects != parent_subjects:
+    if subjects and parent_subjects and set(subjects) != set(parent_subjects):
         conflicts.append(
             {"field": "keywords", "aggregation_value": subjects, "parent_value": parent_subjects, "used": "aggregation"}
         )
@@ -256,14 +286,33 @@ def map_aggregation(
         else:
             quality_issues.append({"field": "softwareRequirements", "issue": "missing-execution-relationship"})
 
+    presence_fields = PRESENCE_FIELDS + (("softwareRequirements",) if agg.get("type") == "ModelInstance" else ())
     return {
         "url": agg.get("url"),
         "type": agg.get("type"),
         "codemeta": mapping.codemeta,
         "provenance": mapping.provenance,
+        "presence": _presence(mapping.provenance, presence_fields),
         "quality_issues": quality_issues,
         "conflicts": conflicts,
     }
+
+
+def _presence(provenance: list[dict], fields: tuple[str, ...]) -> dict:
+    """Inherited values count as present, but their origin is never reported as a direct declaration."""
+    by_field = {p["field"]: p for p in provenance}
+    presence = {}
+    for field in fields:
+        entry = by_field.get(field)
+        if entry is None:
+            presence[field] = {"present": False, "origin": None}
+        elif entry["scope"] == "resource":
+            presence[field] = {"present": True, "origin": "inherited"}
+            if entry["rule"] == "inherited-parent-provisional":
+                presence[field]["policy"] = "provisional"
+        else:
+            presence[field] = {"present": True, "origin": "direct"}
+    return presence
 
 
 def map_snapshot(snapshot: dict) -> dict:
@@ -276,9 +325,15 @@ def map_snapshot(snapshot: dict) -> dict:
         )
 
     global_metadata = snapshot.get("global", {}).get("metadata", {})
-    resource_codemeta, resource_provenance = map_resource(snapshot.get("global", {}))
-
     qualifying = [a for a in snapshot.get("aggregations", []) if a.get("type") in QUALIFYING_TYPES]
+    if not qualifying:
+        observed = (snapshot.get("scope_gate") or {}).get("type_counts")
+        raise OutOfScopeError(
+            "No ModelProgram or ModelInstance aggregation in the snapshot; the HydroShare model "
+            f"assessment does not apply. Observed aggregation types: {observed}"
+        )
+
+    resource_codemeta, resource_provenance = map_resource(snapshot.get("global", {}))
     program_urls = [_aggregation_url(a) for a in qualifying if a.get("type") == "ModelProgram"]
     aggregation_records = [map_aggregation(agg, global_metadata, program_urls) for agg in qualifying]
     has_instances = any(a.get("type") == "ModelInstance" for a in qualifying)
@@ -311,12 +366,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out-dir", required=True, help="Directory to write mapped CodeMeta/provenance output")
     args = parser.parse_args(argv)
 
-    with open(args.snapshot, encoding="utf-8") as fh:
-        snapshot = json.load(fh)
-
     try:
+        with open(args.snapshot, encoding="utf-8") as fh:
+            snapshot = json.load(fh)
         result = map_snapshot(snapshot)
-    except MappingError as exc:
+    except OutOfScopeError as exc:
+        print(f"stop: {exc}", file=sys.stderr)
+        return 3
+    except (OSError, ValueError, MappingError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
@@ -336,6 +393,15 @@ def main(argv: list[str] | None = None) -> int:
         f"({counts['ModelProgram']} ModelProgram, {counts['ModelInstance']} ModelInstance) "
         f"and 1 resource record to {out_dir}"
     )
+    inherited = sorted(
+        {field for r in result["aggregations"] for field, p in r["presence"].items() if p["origin"] == "inherited"}
+    )
+    if inherited:
+        note = " Description inheritance is provisional." if "description" in inherited else ""
+        print(
+            f"Inherited from the resource (present, not declared by the aggregation): {', '.join(inherited)}.{note} "
+            "See mapping-report.json."
+        )
     return 0
 
 

@@ -258,6 +258,15 @@ class DirectValuePrecedenceTests(unittest.TestCase):
 
         self.assertEqual(record["conflicts"], [])
 
+    def test_keywords_differing_only_in_order_are_not_conflicts(self):
+        # Observed live on 2026-12-04: hsmodels returned the same subjects in a different order per scope.
+        parent = {**PARENT_METADATA, "subjects": ["modeling", "framework", "hydrologic"]}
+        aggregation = bare_aggregation(subjects=["framework", "hydrologic", "modeling"])
+        record = map_one(aggregation, parent)["aggregations"][0]
+
+        self.assertNotIn("keywords", [c["field"] for c in record["conflicts"]])
+        self.assertEqual(record["codemeta"]["keywords"], ["framework", "hydrologic", "modeling"])
+
 
 class UnapprovedFallbackTests(unittest.TestCase):
     def test_parent_values_outside_the_allowlist_are_not_inherited(self):
