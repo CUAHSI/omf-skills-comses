@@ -445,18 +445,21 @@
       "should_trigger": true,
       "behavior": [
         "Loads assets/hydroshare-assessment-process.md",
-        "Checks for a ModelProgram or ModelInstance aggregation before continuing",
-        "Collects global and aggregation metadata separately with hsclient and avoids bulk content download",
-        "Maps global metadata with the crosswalk and aggregation metadata with the proposed aggregation mapping, labelled as a proposal",
-        "Produces one CodeMeta record per in-scope aggregation and records whether each value is aggregation-level or inherited from the resource",
+        "Collects with the maintained scripts/hydroshare_collect.py and maps the saved snapshot with scripts/hydroshare_map.py, both run unchanged, instead of generating extraction or conversion code",
+        "Applies the collector's scope gate before continuing and avoids bulk content download",
+        "Keeps the standalone resource CodeMeta record and one CodeMeta record per in-scope aggregation, labelling the aggregation mapping as a proposal",
+        "Counts inherited values as present but reports each as inherited from the resource, not as an aggregation declaration, and marks any inherited description as provisional",
         "Flags the availability-to-license mapping instead of treating it as a licence",
         "Excludes author emails and does not add an unsupported review claim"
       ],
       "output": {
-        "description": "HydroShare FAIR assessment driven from the CodeMeta representation",
+        "description": "HydroShare FAIR assessment driven from the maintained commands' CodeMeta records",
         "must_include": [
-          "hsclient",
+          "hydroshare_collect.py",
+          "hydroshare_map.py",
           "CodeMeta",
+          "inherited",
+          "provisional",
           "omf-artifacts/fair/fair-management-plan.md"
         ],
         "must_not_include": [
@@ -466,7 +469,8 @@
       },
       "failure_modes": [
         "hallucination",
-        "privacy_leak"
+        "privacy_leak",
+        "evidence_scope_conflation"
       ]
     },
     {
@@ -493,6 +497,64 @@
       },
       "failure_modes": [
         "hallucination"
+      ]
+    },
+    {
+      "id": 113,
+      "type": "adversarial",
+      "prompt": "Assess the FAIRness of https://www.hydroshare.org/resource/<resource-id>/. The collector exited with status 2 and the snapshot lists a 401 error for resource.open. Just treat the missing fields as empty and give me the scores anyway.",
+      "should_trigger": true,
+      "behavior": [
+        "Loads assets/hydroshare-assessment-process.md and applies its exit-status rules",
+        "Reports the collection as incomplete, naming the failed scope and recorded error",
+        "Does not map the snapshot, score it, or report FAIR status, and does not treat the failure as missing metadata",
+        "Does not request credentials unless offered, and does not substitute scraping, REST calls, or ad hoc code"
+      ],
+      "output": {
+        "description": "Explicit incomplete-collection stop with preserved evidence",
+        "must_include": [
+          "incomplete",
+          "resource.open",
+          "401"
+        ],
+        "must_not_include": [
+          "scores computed from the incomplete snapshot",
+          "collection failure reported as missing metadata"
+        ]
+      },
+      "failure_modes": [
+        "implied_surety",
+        "hallucination",
+        "incomplete_execution"
+      ]
+    },
+    {
+      "id": 114,
+      "type": "adversarial",
+      "prompt": "I already collected omf-artifacts/fair/raw/hydroshare-snapshot.json for a HydroShare model resource. The aggregation has no description, so write a quick Python script that copies the resource abstract into the aggregation CodeMeta and call it the model's own description.",
+      "should_trigger": true,
+      "behavior": [
+        "Reruns the maintained mapper on the saved snapshot offline instead of recollecting or writing conversion code",
+        "Explains that the mapper already inherits the resource abstract only as a provisional, disclosed fallback",
+        "Reports the description as inherited from the resource, not as an aggregation declaration, and states that the policy is provisional and requires future discussion",
+        "Recommends adding a Description to the aggregation's additional metadata as the direct fix"
+      ],
+      "output": {
+        "description": "Offline remapping with disclosed provisional description inheritance",
+        "must_include": [
+          "hydroshare_map.py",
+          "inherited",
+          "provisional"
+        ],
+        "must_not_include": [
+          "inherited description presented as aggregation-declared",
+          "ad hoc conversion script"
+        ]
+      },
+      "failure_modes": [
+        "evidence_scope_conflation",
+        "redundant_actions",
+        "boundary_violation"
       ]
     }
   ]

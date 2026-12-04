@@ -63,9 +63,10 @@ validate-skills:
 	@$(TOOLS_RUN) $(SCRIPTS)/validate_individual_skills.py
 
 # ---- offline regression tests for the maintained HydroShare collector/mapper ----
+# -B keeps __pycache__ out of the skill tree, which is stewardship subject content.
 .PHONY: test-fair-hydroshare
 test-fair-hydroshare:
-	@$(TOOLS_RUN) -m unittest discover -s skills/fair/scripts/tests -p "test_*.py"
+	@$(TOOLS_RUN) -B -m unittest discover -s skills/fair/scripts/tests -p "test_*.py"
 
 .PHONY: validate-evals
 validate-evals:

@@ -4,10 +4,10 @@ skill:
   repository: https://github.com/openmodelingfoundation/skills
 subject-revision:
   algorithm: sha256-manifest-v1
-  digest: sha256:171fe1857c60cba919733ab3c89b5f578ecab969542a6e2e07e061e418ebf4f5
+  digest: sha256:d4392caf5d08b65fd61925979ae916cd893b37c22fbe255a583afeebb4de0fae
   manifest:
   - path: SKILL.md
-    digest: sha256:031ad8fe5ecb265391df969e10d1a9531dde73c1cce14a4e1cfe4abac47a8ade
+    digest: sha256:bcfa3468798f79ac9c369056571598e57e251482ec142a885c117e5628bf29d1
   - path: assets/DMP-TEMPLATE.md
     digest: sha256:ac1d764faf796e866453b61e0d312217f58784700cf1ee3741398cf789f804df
   - path: assets/FAIR-MP-TEMPLATE.md
@@ -17,7 +17,7 @@ subject-revision:
   - path: assets/codemeta.json
     digest: sha256:ced3ec960ba2e3f63839a4ebc1acf606d02dce193757c38454f129c402ff07de
   - path: assets/hydroshare-assessment-process.md
-    digest: sha256:904f41751b86ceea357939a2838fb23278ec7cb688f51b15f759fc1e75537ac6
+    digest: sha256:08994b590964d48b64fc2214d83f589bcddddfa4cc2eab5fe7a456dacfcf70de
   - path: assets/maintenance-plan-template.md
     digest: sha256:77ce3e170ec9776f63f3a9dd9eb755b36fcb04044b5e82e318eb604125b25f0e
   - path: assets/provenance-manifest-schema.json
@@ -32,30 +32,20 @@ subject-revision:
     digest: sha256:4b031ee9663a06fd51f5e6c4c99c7aa3b52403696bf70ab0976b3e010a7ca987
   - path: references/REFERENCES.md
     digest: sha256:78a2e2266900994980acd280290693dca79f57e326a717cfa9269f04408ba1cd
-  - path: scripts/__pycache__/hydroshare_collect.cpython-311.pyc
-    digest: sha256:4dfeb8dd40074b2ce0ecd9cc709c7aa28af44bbbbc13a92f6bb9e3e4ca966021
-  - path: scripts/__pycache__/hydroshare_map.cpython-311.pyc
-    digest: sha256:ecfe575eb42cd441674a4b8e87c88f531ad8ece4de68ec82d3d69ab74911d21a
   - path: scripts/hydroshare_collect.py
-    digest: sha256:f0ae364cd465b8fbdbda83febe13707b11006fa68a734cee119a260e9cb705be
+    digest: sha256:2b56e3b8422dee99b781b8ae8781b2954d35b2181845597e8438cb22073c91cd
   - path: scripts/hydroshare_map.py
-    digest: sha256:c362901f489350a76b725656be2cf03ca609a5a9dd426e44bcfac6d725ee95d4
-  - path: scripts/tests/__pycache__/test_hydroshare_collect.cpython-311.pyc
-    digest: sha256:77831e9412cbf149864865be4355e66bfdf5cd43772a42f985e63e6ed70c4a89
-  - path: scripts/tests/__pycache__/test_hydroshare_enrichment.cpython-311.pyc
-    digest: sha256:3378b696edb5614dee181646aeb2fecebbd347d314b0a7747a95cf4b8546d9b7
-  - path: scripts/tests/__pycache__/test_hydroshare_map.cpython-311.pyc
-    digest: sha256:1066295672b2c9feae154d70a360df89b1216aa8ee0222ada36a62ad6acd91a6
-  - path: scripts/tests/__pycache__/test_hydroshare_modelinstance.cpython-311.pyc
-    digest: sha256:51c3e9403449bf7a769474db5aa4b9a2869c82c9c9a6368d0c15c500399a9285
+    digest: sha256:abede567a3e213dac03ca714a0a4a331070bab427a650f2a6db275f2da8c2a17
   - path: scripts/tests/test_hydroshare_collect.py
     digest: sha256:d77a8fcd07e64498eef914f874089f3e9b11d3fb8fe7a3ed10536a3b2471dac8
   - path: scripts/tests/test_hydroshare_enrichment.py
-    digest: sha256:38b9548afb5ebad814261136a33b423f5b090a752e68a3dc7b96b8a314418970
+    digest: sha256:d5d2f29b108e743596aea0c1ec454a2afc0e79fa4e78448629eb80c36f0c0fd1
   - path: scripts/tests/test_hydroshare_map.py
-    digest: sha256:2d3bf58fdd23eace82da02b24ffa08ee3156abe5b752a35f565adb4ed4625925
+    digest: sha256:9239d6c32f8bd4079fbef671db5e753f84670125d95ddabacd5e5ea391785574
   - path: scripts/tests/test_hydroshare_modelinstance.py
     digest: sha256:9155f2913343f43c4b11b4284fef14bd9cbb1851c4679b33bd410cf6567d4f0b
+  - path: scripts/tests/test_hydroshare_workflow.py
+    digest: sha256:64f6871cedebf62eb2117eeb02d2e76095730a6c8e407d4ad89f1bdabb1753d6
   include-overrides: []
   exclusions: []
 maintenance:
@@ -77,7 +67,6 @@ guidance-provenance:
     - assets/FAIR-MP-TEMPLATE.md
     - assets/SMP-TEMPLATE.md
     - assets/codemeta.json
-    - assets/hydroshare-assessment-process.md
     - assets/maintenance-plan-template.md
     - assets/provenance-manifest-schema.json
     - assets/provenance-manifest-template.json
@@ -90,6 +79,30 @@ guidance-provenance:
   bases: []
   provenance-gap: Module-level source mapping has not yet been completed.
   limitations: []
+- guidance-id: g-c3e91d57
+  scope:
+    files:
+    - assets/hydroshare-assessment-process.md
+    - scripts/hydroshare_collect.py
+    - scripts/hydroshare_map.py
+    sections: []
+  consequential: true
+  bases:
+  - type: expert-judgment
+    evidence:
+      location: https://github.com/CUAHSI/omf-skills-comses/blob/27824ca4727a424615d3f90e1b80e2005f8c5186/docs/specs/hydroshare-metadata-collection-and-codemeta.md
+      revision: 27824ca4727a424615d3f90e1b80e2005f8c5186
+    rationale: Records the collection, field-specific parent-inheritance allowlist,
+      and incomplete-collection rules confirmed with the requesting user on 2026-10-26;
+      this is attributable design rationale, not independent domain review.
+  limitations:
+  - Parent-abstract inheritance for aggregation descriptions is provisional and requires
+    future discussion of whether a resource abstract describes each aggregation, especially
+    in multi-model resources.
+  - The aggregation-to-CodeMeta mapping is a proposal not reviewed by HydroShare,
+    CodeMeta, or FAIRRS-Evaluation maintainers.
+  - Collector behavior was observed live only against hsclient 1.1.9 and hsmodels
+    1.1.2 on 2026-12-04.
 reviews:
   structural:
     claims: []

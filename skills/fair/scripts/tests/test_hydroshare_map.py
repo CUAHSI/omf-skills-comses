@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from hydroshare_map import MappingError, map_resource, map_snapshot  # noqa: E402
+from hydroshare_map import MappingError, OutOfScopeError, map_resource, map_snapshot  # noqa: E402
 
 SUMMA_AGGREGATION = {
     "url": "https://www.hydroshare.org/resource/5d5.../data/contents/summa/",
@@ -82,11 +82,11 @@ class MapSnapshotTests(unittest.TestCase):
         self.assertEqual(len(result["aggregations"]), 3)
         self.assertIn("codemeta", result["resource"])
 
-    def test_non_qualifying_aggregation_type_is_ignored(self):
+    def test_snapshot_with_only_non_qualifying_aggregations_stops_mapping(self):
         other = {**SUMMA_AGGREGATION, "type": "Generic"}
-        result = map_snapshot(complete_snapshot([other]))
 
-        self.assertEqual(result["aggregations"], [])
+        with self.assertRaises(OutOfScopeError):
+            map_snapshot(complete_snapshot([other]))
 
     def test_incomplete_collection_refuses_to_map(self):
         snapshot = complete_snapshot([SUMMA_AGGREGATION])
