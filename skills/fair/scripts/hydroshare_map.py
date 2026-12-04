@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Offline mapper from a HydroShare source snapshot to CodeMeta (CAM-1490, CAM-1491).
+"""Offline mapper from a HydroShare source snapshot to CodeMeta (CAM-1490, CAM-1491, CAM-1492).
 
 Reads a snapshot produced by hydroshare_collect.py (no network access) and
 writes a standalone resource CodeMeta record plus one aggregation CodeMeta
-record per ModelProgram aggregation, with a companion provenance report
-identifying each mapped value's source scope, source field, and rule.
+record per ModelProgram or ModelInstance aggregation, with a companion
+provenance report identifying each mapped value's source scope, source field,
+and rule.
 
 Aggregation records are enriched through an approved, field-specific parent
 (resource) inheritance allowlist (CAM-1491): authors, rights/license, title,
@@ -16,9 +17,10 @@ than presented as direct declarations, differing aggregation and parent values
 are reported as conflicts, and generic titles are reported as a quality issue
 rather than silently rewritten.
 
-ModelInstance aggregations are inventoried in the snapshot but not yet mapped
-to CodeMeta in this slice (see CAM-1492); this mapper reports how many were
-found without producing records for them.
+ModelInstance records use the same aggregation mapping and enrichment path.
+An explicit `executed_by` value is mapped to softwareRequirements and checked
+against the resource's ModelProgram URLs; it is never inferred from names,
+files, or co-location, and an absent value is reported rather than guessed.
 
 Mapping refuses to run against an incomplete collection
 (snapshot["collection"]["status"] != "complete") and fails loudly instead of
@@ -35,13 +37,23 @@ import json
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 CODEMETA_CONTEXT = "https://w3id.org/codemeta/3.0"
 
-# Field-mapping field names are grounded against the installed hsmodels
-# schemas (ResourceMetadataIn / ModelProgramMetadataIn): title, abstract,
-# subjects, creators, rights, url, identifier, version, release_date,
-# website, code_repository, programming_languages, operating_systems.
+QUALIFYING_TYPES = ("ModelProgram", "ModelInstance")
+
+# Field-mapping field names are grounded against the hsmodels schemas
+# (ResourceMetadataIn / ModelProgramMetadataIn / ModelInstanceMetadataIn):
+# title, abstract, subjects, creators, rights, url, identifier, version,
+# release_date, website, code_repository, programming_languages,
+# operating_systems, executed_by.
+
+EXECUTION_RATIONALE = (
+    "ModelInstance executed_by explicitly names the ModelProgram that runs this instance; "
+    "CodeMeta softwareRequirements records software required to use this record. "
+    "Mapped only from the explicit field, never from names, files, or co-location."
+)
 
 
 class MappingError(Exception):
@@ -91,13 +103,19 @@ class _Mapping:
         self.provenance: list[dict] = []
 
     def put(
-        self, field: str, source_field: str, value: Any, rule: str = "direct", scope: str | None = None
+        self,
+        field: str,
+        source_field: str,
+        value: Any,
+        rule: str = "direct",
+        scope: str | None = None,
+        **details: Any,
     ) -> None:
         if value in (None, "", [], {}) or (isinstance(value, str) and not value.strip()):
             return
         self.codemeta[field] = value
         self.provenance.append(
-            {"field": field, "scope": scope or self.scope, "source_field": source_field, "rule": rule}
+            {"field": field, "scope": scope or self.scope, "source_field": source_field, "rule": rule, **details}
         )
 
     def inherit(self, field: str, source_field: str, value: Any, rule: str = "inherited-parent") -> None:
@@ -131,13 +149,29 @@ def _is_generic_title(title: str | None) -> bool:
     return normalized in GENERIC_TITLE_VALUES
 
 
-def map_aggregation(agg: dict, parent_metadata: dict | None = None) -> dict:
+def _aggregation_url(agg: dict) -> str | None:
+    return agg.get("url") or agg.get("metadata", {}).get("url")
+
+
+def _comparable_url(url: str) -> tuple[str, str, str, str]:
+    """Compare URLs with http/https treated alike and any fragment dropped."""
+    parts = urlsplit(url.strip())
+    scheme = "http" if parts.scheme.lower() in ("http", "https") else parts.scheme.lower()
+    return scheme, parts.netloc.lower(), parts.path, parts.query
+
+
+def map_aggregation(
+    agg: dict, parent_metadata: dict | None = None, program_urls: list[str] | None = None
+) -> dict:
     """Map one qualifying aggregation, applying the approved parent-inheritance allowlist.
 
     Only authors, rights, title, and a provisional description may fall back to
     `parent_metadata` (the resource-level metadata) when the aggregation value
-    is absent; every other field is aggregation-only. Returns a record with
-    `url`, `codemeta`, `provenance`, `quality_issues`, and `conflicts`.
+    is absent; every other field is aggregation-only. For a ModelInstance,
+    `program_urls` (the resource's ModelProgram aggregation URLs) is used only
+    to report whether an explicit `executed_by` resolves within the resource.
+    Returns a record with `url`, `type`, `codemeta`, `provenance`,
+    `quality_issues`, and `conflicts`.
     """
     metadata = agg.get("metadata", {})
     parent_metadata = parent_metadata or {}
@@ -156,7 +190,7 @@ def map_aggregation(agg: dict, parent_metadata: dict | None = None) -> dict:
         else:
             mapping.inherit(field, source_field, parent, rule=inherit_rule)
 
-    mapping.put("identifier", "url", agg.get("url") or metadata.get("url"))
+    mapping.put("identifier", "url", _aggregation_url(agg))
     mapping.put("datePublished", "release_date", metadata.get("release_date"))
     mapping.put("version", "version", metadata.get("version"))
     mapping.put("codeRepository", "code_repository", metadata.get("code_repository"))
@@ -207,8 +241,24 @@ def map_aggregation(agg: dict, parent_metadata: dict | None = None) -> dict:
         inherit_rule="inherited-parent-provisional",
     )
 
+    if agg.get("type") == "ModelInstance":
+        executed_by = _text(metadata.get("executed_by"))
+        if executed_by:
+            resolved = _comparable_url(executed_by) in {_comparable_url(u) for u in program_urls or [] if u}
+            mapping.put(
+                "softwareRequirements",
+                "executed_by",
+                [executed_by],
+                rule="explicit-relationship",
+                rationale=EXECUTION_RATIONALE,
+                resolution="same-resource-modelprogram" if resolved else "external-or-unresolved",
+            )
+        else:
+            quality_issues.append({"field": "softwareRequirements", "issue": "missing-execution-relationship"})
+
     return {
         "url": agg.get("url"),
+        "type": agg.get("type"),
         "codemeta": mapping.codemeta,
         "provenance": mapping.provenance,
         "quality_issues": quality_issues,
@@ -228,25 +278,21 @@ def map_snapshot(snapshot: dict) -> dict:
     global_metadata = snapshot.get("global", {}).get("metadata", {})
     resource_codemeta, resource_provenance = map_resource(snapshot.get("global", {}))
 
-    aggregation_records = []
-    deferred_modelinstance_count = 0
-    for agg in snapshot.get("aggregations", []):
-        if agg.get("type") == "ModelInstance":
-            deferred_modelinstance_count += 1
-            continue
-        if agg.get("type") != "ModelProgram":
-            continue
-        aggregation_records.append(map_aggregation(agg, global_metadata))
+    qualifying = [a for a in snapshot.get("aggregations", []) if a.get("type") in QUALIFYING_TYPES]
+    program_urls = [_aggregation_url(a) for a in qualifying if a.get("type") == "ModelProgram"]
+    aggregation_records = [map_aggregation(agg, global_metadata, program_urls) for agg in qualifying]
+    has_instances = any(a.get("type") == "ModelInstance" for a in qualifying)
 
     return {
         "resource": {"codemeta": resource_codemeta, "provenance": resource_provenance},
         "aggregations": aggregation_records,
         "notes": {
-            "deferred_modelinstance_count": deferred_modelinstance_count,
-            "deferred_modelinstance_reason": (
-                "ModelInstance mapping is not implemented in this slice (see CAM-1492); "
-                "these aggregations were inventoried but did not receive a CodeMeta record."
-                if deferred_modelinstance_count
+            "modelinstance_codemeta_fit": (
+                "loose: a ModelInstance is a configured model run (inputs and optionally outputs), "
+                "not software, so its SoftwareSourceCode record fits CodeMeta only loosely. Instance "
+                "fields without a CodeMeta target (for example includes_model_output and "
+                "program_schema_json_values) remain in the source snapshot."
+                if has_instances
                 else None
             ),
             "description_inheritance_policy": (
@@ -284,11 +330,12 @@ def main(argv: list[str] | None = None) -> int:
     with open(out_dir / "mapping-report.json", "w", encoding="utf-8") as fh:
         json.dump(result, fh, indent=2, sort_keys=True)
 
+    counts = {t: sum(r["type"] == t for r in result["aggregations"]) for t in QUALIFYING_TYPES}
     print(
-        f"Mapped {len(result['aggregations'])} aggregation record(s) and 1 resource record to {out_dir}"
+        f"Mapped {len(result['aggregations'])} aggregation record(s) "
+        f"({counts['ModelProgram']} ModelProgram, {counts['ModelInstance']} ModelInstance) "
+        f"and 1 resource record to {out_dir}"
     )
-    if result["notes"]["deferred_modelinstance_count"]:
-        print(f"note: {result['notes']['deferred_modelinstance_reason']}", file=sys.stderr)
     return 0
 
 
