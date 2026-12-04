@@ -4,10 +4,10 @@ skill:
   repository: https://github.com/openmodelingfoundation/skills
 subject-revision:
   algorithm: sha256-manifest-v1
-  digest: sha256:bd79a28981f28b31d7a49a84ab4aba8ff0b658b39c57676a08f4c7a6af30822d
+  digest: sha256:49cf80a2bfddfbc4d8c54bcd78a649ecc81e5310d3c8aeb85bc96e50028622d0
   manifest:
   - path: SKILL.md
-    digest: sha256:5d97cbbc3997284c943c383d08b8e7440ccbdf408fa9be04f3bad091ba9df174
+    digest: sha256:031ad8fe5ecb265391df969e10d1a9531dde73c1cce14a4e1cfe4abac47a8ade
   - path: assets/DMP-TEMPLATE.md
     digest: sha256:ac1d764faf796e866453b61e0d312217f58784700cf1ee3741398cf789f804df
   - path: assets/FAIR-MP-TEMPLATE.md
@@ -17,7 +17,7 @@ subject-revision:
   - path: assets/codemeta.json
     digest: sha256:ced3ec960ba2e3f63839a4ebc1acf606d02dce193757c38454f129c402ff07de
   - path: assets/hydroshare-assessment-process.md
-    digest: sha256:038c994f41b7aa6b342ae9deb0b3421f5835c5487a37fca2e8ecd64877eb117e
+    digest: sha256:0404bee234c40289cce5cd7a5293d6a3607e53477d5b950aa5ed6057a2bca08e
   - path: assets/maintenance-plan-template.md
     digest: sha256:77ce3e170ec9776f63f3a9dd9eb755b36fcb04044b5e82e318eb604125b25f0e
   - path: assets/provenance-manifest-schema.json
@@ -32,6 +32,16 @@ subject-revision:
     digest: sha256:4b031ee9663a06fd51f5e6c4c99c7aa3b52403696bf70ab0976b3e010a7ca987
   - path: references/REFERENCES.md
     digest: sha256:78a2e2266900994980acd280290693dca79f57e326a717cfa9269f04408ba1cd
+  - path: scripts/hydroshare_collect.py
+    digest: sha256:0113587e5e22be8235e0a79c42eeb6f5f4bbf1193a6dcfebf56211fe0f137787
+  - path: scripts/hydroshare_map.py
+    digest: sha256:b89e0f7e328f8cc6c94b09b2ca59a9d5a3806f2a3470b143536aefd46b851c94
+  - path: scripts/tests/test_hydroshare_collect.py
+    digest: sha256:53e7aad103f5182b15d9de16ef160db031aa0af55651fea6b58a22b53e14c2cd
+  - path: scripts/tests/test_hydroshare_enrichment.py
+    digest: sha256:38b9548afb5ebad814261136a33b423f5b090a752e68a3dc7b96b8a314418970
+  - path: scripts/tests/test_hydroshare_map.py
+    digest: sha256:63a8091e35c8262fb152a5ffd6ad2d64546a905d2bbddabf046e2ac3007d8f57
   include-overrides: []
   exclusions: []
 maintenance:
